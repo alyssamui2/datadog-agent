@@ -759,7 +759,9 @@ impl ManagedProcess {
 
     fn mark_stopped(&mut self) {
         self.stop_requested = false;
-        self.transition_to(ProcessState::Stopped);
+        if self.state != ProcessState::Stopped {
+            self.transition_to(ProcessState::Stopped);
+        }
         #[cfg(windows)]
         if let Some(pid) = self.pid {
             if let Some(profile) = self.user_profile.take() {
