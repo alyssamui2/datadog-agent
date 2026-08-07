@@ -14,6 +14,13 @@ use tonic::transport::Channel;
 // dd-procmgrd serializes RPCs, so bound every call.
 const PROCMGR_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
+pub trait ExecutorLifecycle: Send + Sync + 'static {
+    fn ensure_started(&self) -> impl std::future::Future<Output = Result<()>> + Send;
+    fn is_running(&self) -> impl std::future::Future<Output = Result<bool>> + Send;
+    fn has_exited(&self) -> impl std::future::Future<Output = Result<bool>> + Send;
+    fn stop(&self) -> impl std::future::Future<Output = Result<()>> + Send;
+}
+
 #[derive(Clone)]
 pub struct ProcmgrLifecycle {
     client: ProcessManagerClient<Channel>,
@@ -157,6 +164,24 @@ impl ProcmgrLifecycle {
                 after: self.rpc_timeout,
             }),
         }
+    }
+}
+
+impl ExecutorLifecycle for ProcmgrLifecycle {
+    async fn ensure_started(&self) -> Result<()> {
+        ProcmgrLifecycle::ensure_started(self).await
+    }
+
+    async fn is_running(&self) -> Result<bool> {
+        ProcmgrLifecycle::is_running(self).await
+    }
+
+    async fn has_exited(&self) -> Result<bool> {
+        ProcmgrLifecycle::has_exited(self).await
+    }
+
+    async fn stop(&self) -> Result<()> {
+        ProcmgrLifecycle::stop(self).await
     }
 }
 
