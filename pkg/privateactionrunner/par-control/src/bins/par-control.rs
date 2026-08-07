@@ -16,14 +16,16 @@ use par_control::executor::ExecutorDispatcher;
 use par_control::jwt::{Es256Signer, JwtSigner};
 use par_control::opms::{HttpOpms, HttpOpmsConfig};
 use par_control::orchestrator::{Orchestrator, Params};
+use par_control::platform;
 use par_control::procmgr::ProcmgrLifecycle;
 use std::path::PathBuf;
+use std::process::ExitCode;
 use std::sync::Arc;
 
 #[derive(Parser)]
 #[command(name = "par-control", about = "Private Action Runner control plane")]
 struct Cli {
-    #[arg(short = 'c', long, default_value = "/etc/datadog-agent/datadog.yaml")]
+    #[arg(short = 'c', long, default_value = platform::default_config_path())]
     config: PathBuf,
 
     /// Existing Go Private Action Runner binary used to resolve the Agent's
@@ -59,7 +61,7 @@ async fn run() -> Result<()> {
     if let Err(e) = dd_agent_log::init(dd_agent_log::LogConfig {
         logger_name: "PAR-CONTROL",
         level: log_level_from_yaml_file(&cli.config),
-        log_file: None,
+        log_file: platform::default_log_file(),
     }) {
         eprintln!("par-control: could not initialize the logger: {e}");
     }
