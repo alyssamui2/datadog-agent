@@ -45,3 +45,8 @@ On Linux:
 bazel test //pkg/privateactionrunner/par-control:par-control_test
 bazel build //pkg/privateactionrunner/par-control:par-control
 ```
+
+Omnibus installs the binary through
+`//pkg/privateactionrunner/par-control:install`. Linux and Windows E2E suites
+cover package installation, process startup, split-mode ownership, and graceful
+control-plane shutdown.
