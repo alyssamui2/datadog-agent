@@ -123,7 +123,7 @@ func DefaultAgentRetryConfig() configretry.BackOffConfig {
 
 // allSendsPermanent reports whether every constituent error in err wraps
 // ErrPermanentHTTPError. consumer.Send returns a multierr-combined error
-// (series + sketches + APM stats sends); we mark the whole flush permanent
+// (series + sketches sends); we mark the whole flush permanent
 // only when every sub-send failed with a non-retryable status code so that
 // a transient failure in one pipeline does not suppress retries for another.
 func allSendsPermanent(err error) bool {
@@ -179,6 +179,7 @@ func translatorFromConfig(
 	cfg datadogconfig.MetricsConfig,
 	hostGetter SourceProviderFunc,
 	statsIn chan []byte,
+	otlpStatsIn chan []byte,
 	extraOptions ...metrics.TranslatorOption,
 ) (metrics.Provider, error) {
 	histogramMode := metrics.HistogramMode(cfg.HistConfig.Mode)
@@ -197,6 +198,9 @@ func translatorFromConfig(
 
 	if statsIn != nil {
 		options = append(options, metrics.WithStatsOut(statsIn))
+	}
+	if otlpStatsIn != nil {
+		options = append(options, metrics.WithOTLPStatsOut(otlpStatsIn))
 	}
 
 	if cfg.HistConfig.SendAggregations {

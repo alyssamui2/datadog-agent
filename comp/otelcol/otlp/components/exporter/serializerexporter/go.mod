@@ -34,7 +34,6 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/datadog v0.158.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/resourcetotelemetry v0.158.0
 	github.com/stretchr/testify v1.11.1
-	github.com/tinylib/msgp v1.6.4
 	go.opentelemetry.io/collector/component v1.64.0
 	go.opentelemetry.io/collector/component/componenttest v0.158.0
 	go.opentelemetry.io/collector/config/confighttp v0.158.0
@@ -55,7 +54,10 @@ require (
 	google.golang.org/protobuf v1.36.12-0.20260116114154-8c4c4ae446ca
 )
 
-require github.com/DataDog/datadog-agent/pkg/config/helper v0.80.2 // indirect
+require (
+	github.com/DataDog/datadog-agent/pkg/config/helper v0.80.2 // indirect
+	github.com/tinylib/msgp v1.6.4 // indirect
+)
 
 require (
 	github.com/DataDog/agent-payload/v5 v5.0.207 // indirect
