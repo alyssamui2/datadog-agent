@@ -1,5 +1,9 @@
 kind: Cluster
+{{- if .Usev1alpha4 }}
 apiVersion: kind.x-k8s.io/v1alpha4
+{{- else }}
+apiVersion: kind.x-k8s.io/v1alpha3
+{{- end }}
 nodes:
 - role: control-plane
   extraMounts:

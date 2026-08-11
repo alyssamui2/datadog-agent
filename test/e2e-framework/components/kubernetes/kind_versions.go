@@ -31,6 +31,7 @@ type KindConfigFlags struct {
 	KubeProxyReplacement        bool             // whether to set kubeProxyMode to "none" in the kind config
 	MountDockerSocket           bool             // whether to bind-mount /var/run/docker.sock from the host into each kind node
 	WorkerNodes                 []KindWorkerNode // additional worker nodes beyond the control-plane
+	Usev1alpha4                 bool             // whether to use v1alpha4 API version for the kind config
 }
 
 // KindWorkerNode describes a kind worker node.

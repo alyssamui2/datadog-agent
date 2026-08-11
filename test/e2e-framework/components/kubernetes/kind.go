@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Masterminds/semver/v3"
 	"github.com/pulumi/pulumi/sdk/v3/go/pulumi"
 
 	"github.com/DataDog/datadog-agent/test/e2e-framework/common/config"
@@ -24,8 +25,9 @@ import (
 )
 
 const (
-	kindReadinessWait = "60s"
-	kindNodeImageName = "kindest/node"
+	kindReadinessWait  = "60s"
+	kindNodeImageName  = "kindest/node"
+	kubeVersionPattern = `^v(\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?)@sha256:[a-f0-9]{64}$`
 )
 
 //go:embed kind-cluster.yaml
@@ -33,6 +35,11 @@ var kindClusterConfig embed.FS
 
 //go:embed hosts.toml
 var containerdDockerioHostConfig string
+
+var (
+	minKindVersionForV1Alpha4 = semver.MustParse("0.32.0")
+	kubeVersionRegex          = regexp.MustCompile(kubeVersionPattern)
+)
 
 // Install Kind on a Linux virtual machine.
 func NewKindCluster(env config.Env, vm *remote.Host, name string, kubeVersion string, opts ...pulumi.ResourceOption) (*Cluster, error) {
@@ -42,15 +49,28 @@ func NewKindCluster(env config.Env, vm *remote.Host, name string, kubeVersion st
 func validateKubeVersionFormat(kubeVersion string) error {
 	// Pattern: v{semver}@sha256:{hash} (with optional prerelease, e.g. -rc.0)
 	// Example: v1.32.0@sha256:c48c62eac5da28cdadcf560d1d8616cfa6783b58f0d94cf63ad1bf49600cb027
-	pattern := `^v\d+\.\d+\.\d+(-[a-zA-Z0-9.]+)?@sha256:[a-f0-9]{64}$`
-	matched, err := regexp.MatchString(pattern, kubeVersion)
-	if err != nil {
-		return fmt.Errorf("error validating kubeVersion format: %w", err)
-	}
+	matched := kubeVersionRegex.MatchString(kubeVersion)
 	if !matched {
 		return fmt.Errorf("kubeVersion must be in format 'v{major}.{minor}.{patch}[-prerelease]@sha256:{hash}' (e.g., v1.32.0@sha256:c48c62eac5da28cdadcf560d1d8616cfa6783b58f0d94cf63ad1bf49600cb027 or v1.36.0-rc.0@sha256:...), got: %s", kubeVersion)
 	}
 	return nil
+}
+
+func ExtractKubeVersion(kubeVersion string) (string, error) {
+	match := kubeVersionRegex.FindStringSubmatch(kubeVersion)
+	if len(match) == 0 {
+		return "", fmt.Errorf("invalid kube version: %s", kubeVersion)
+	}
+
+	// we need to strip any rc release from the kube version
+	kubeVersionSemVer := semver.MustParse(match[1])
+	return fmt.Sprintf("%d.%d.%d", kubeVersionSemVer.Major(), kubeVersionSemVer.Minor(), kubeVersionSemVer.Patch()), nil
+}
+
+// shouldUseKubeadmAPIV1alpha4 returns true if the kind version is >= v0.32.0
+// which are the minimum versions required to use the v1alpha4 API version for the kind config
+func shouldUseKubeadmAPIV1alpha4(kindVersion string) bool {
+	return semver.MustParse(kindVersion).Compare(minKindVersionForV1Alpha4) >= 0
 }
 
 func NewKindClusterWithConfig(env config.Env, vm *remote.Host, name, kubeVersion string, kindFlags KindConfigFlags, opts ...pulumi.ResourceOption) (*Cluster, error) {
@@ -71,11 +91,18 @@ func NewKindClusterWithConfig(env config.Env, vm *remote.Host, name, kubeVersion
 		}
 		opts = utils.MergeOptions(opts, utils.PulumiDependsOn(dockerManager, curlCommand))
 
+		// when updating to the latest kubernetes version, the version is suffixed with the sha of the image
+		// we need to strip the sha to get the base version
+		cleanKubeVersion, err := ExtractKubeVersion(kubeVersion)
+		if err != nil {
+			return err
+		}
+
 		// 	We'll first try to resolve the kind version and node image from our static map, if we can't find
 		// 	it (ex. 1.34 not in our map yet), we'll continue because we have the ability to pull down arbitrary
 		// 	versions from the mirror - although it should be noted the sha is required. So sometimes the version is
 		// 	just the tag, and sometimes it's the tag with the sha.
-		kindVersionConfig, err := GetKindVersionConfig(kubeVersion)
+		kindVersionConfig, err := GetKindVersionConfig(cleanKubeVersion)
 		if err != nil {
 			log.Printf("[WARN] Could not find version %s in our static map, using default kind version and the provided k8s version as node image", kubeVersion)
 
@@ -94,11 +121,20 @@ func NewKindClusterWithConfig(env config.Env, vm *remote.Host, name, kubeVersion
 		// we select if we need to use the new containerd registry config format based on the kubernetes version
 		// and the flag stored in kindVersionConfig
 		kindFlags.NewContainerdRegistryConfig = kindVersionConfig.UseNewContainerdConfig
+
+		// using kube version >= v1.37 requires:
+		// - use v1alpha4 API version for the kind config
+		// - kind version >= v0.32.0
+		if shouldUseKubeadmAPIV1alpha4(kindVersionConfig.KindVersion) {
+			kindFlags.Usev1alpha4 = true
+		}
+
 		kindConfig, err := generateKindConfig(kindClusterConfig, kindFlags)
 		if err != nil {
 			return fmt.Errorf("could not generate kind cluster config: %w", err)
 		}
 
+		env.Ctx().Log.Info(fmt.Sprintf("kindConfig: %s", kindConfig), nil)
 		kindInstall, err := InstallKindBinary(env, vm, kindVersionConfig.KindVersion, opts...)
 		if err != nil {
 			return err
