@@ -18,6 +18,8 @@ mod spawn;
 mod wide;
 mod win_handle;
 
+pub(crate) use legacy_scm_env::{core_agent_scm_env_var, refresh_core_agent_scm_environment};
+
 pub(crate) use pipe_caller::pipe_client_may_mutate;
 pub(crate) use pipe_security::create_pipe_server;
 pub use scm_service::run_as_service;

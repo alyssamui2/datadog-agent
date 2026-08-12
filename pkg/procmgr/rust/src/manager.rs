@@ -383,6 +383,9 @@ impl ProcessManager {
         exit_tx: &mpsc::Sender<ExitEvent>,
         restart_tx: &mpsc::Sender<PendingRestart>,
     ) -> Result<ReloadResult, Status> {
+        #[cfg(windows)]
+        platform::refresh_core_agent_scm_environment();
+
         let new_configs = self.config_loader.load();
         let new_names: std::collections::HashSet<&str> =
             new_configs.iter().map(|c| c.name.as_str()).collect();
