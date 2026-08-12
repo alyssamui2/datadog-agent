@@ -16,8 +16,6 @@ unless do_repackage?
   # creates required build directories
   dependency 'datadog-agent-prepare'
 
-  dependency "python3"
-
   dependency 'datadog-agent-dependencies'
 end
 
@@ -37,6 +35,10 @@ always_build true
 
 build do
   license :project_license
+
+  license "Python-2.0"
+  command "bazel run #{omnibazel_flags} -- @cpython//:install --destdir=#{install_dir}",
+    :live_stream => Omnibus.logger.live_stream(:info)
 
   # set GOPATH on the omnibus source dir for this software
   gopath = Pathname.new(project_dir) + '../../../..'
