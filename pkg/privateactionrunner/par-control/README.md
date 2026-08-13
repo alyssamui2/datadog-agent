@@ -25,12 +25,12 @@ job object on Windows). Consequences worth knowing:
   path. The daemon serializes all RPCs through a single loop, which by then is
   either gone or blocked waiting for `par-control` to exit; an RPC would
   deadlock until `stop_timeout` expires and the job object kills the process.
-- The socket is resolved from `DD_PM_SOCKET_PATH` before falling back to the
-  platform default, matching the daemon's own `ipc_path()`.
+- Local IPC uses the shared `dd-procmgr-client` connector, keeping Unix-socket
+  and Windows named-pipe behavior aligned with the daemon and CLI.
 
-A clean executor exit is not a failure: the executor is on-demand and exits once
-idle. Lifecycle state distinguishes that exit from a failed process so later
-orchestration can decide whether to publish a task failure.
+A clean executor exit is normal while idle. This layer exposes one-shot liveness
+queries rather than continuously polling or prewarming the executor; later
+orchestration invokes them only while dispatching a leased task.
 
 ## Build and test
 
