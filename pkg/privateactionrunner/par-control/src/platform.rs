@@ -3,9 +3,7 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-present Datadog, Inc.
 
-//! Platform paths needed before configuration is loaded.
-//!
-//! Keep the Windows helpers aligned with `pkg/procmgr/rust/src/platform/windows.rs`.
+// Keep Windows paths aligned with `pkg/procmgr/rust/src/platform/windows.rs`.
 
 #[cfg(windows)]
 mod imp {
@@ -33,7 +31,6 @@ mod imp {
         PathBuf::from(base).join("Datadog")
     }
 
-    /// Agent program-data root from `ConfigRoot`, or `%ProgramData%\Datadog`.
     pub fn program_data_root() -> PathBuf {
         open_datadog_agent_key()
             .and_then(|k| registry_nonempty_string(&k, "ConfigRoot"))

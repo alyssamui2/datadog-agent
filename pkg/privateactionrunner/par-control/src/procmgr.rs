@@ -3,8 +3,6 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-present Datadog, Inc.
 
-//! Executor lifecycle through the dd-procmgrd gRPC API.
-
 use crate::proto::procmgr;
 use crate::proto::procmgr::process_manager_client::ProcessManagerClient;
 use crate::transport;
@@ -13,7 +11,7 @@ use std::path::Path;
 use std::time::Duration;
 use tonic::transport::Channel;
 
-/// Bound RPCs because dd-procmgrd serializes commands through one loop.
+// dd-procmgrd serializes RPCs, so bound every call.
 const PROCMGR_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
@@ -38,7 +36,6 @@ impl ProcmgrLifecycle {
         self
     }
 
-    /// Start the executor unless dd-procmgrd already considers it alive.
     pub async fn ensure_started(&self) -> Result<()> {
         if self.is_running().await? {
             return Ok(());
@@ -58,8 +55,7 @@ impl ProcmgrLifecycle {
             .await;
         match result {
             Ok(_) => Ok(()),
-            // The liveness check can race another start, including one from a
-            // previous par-control process. Adopt the executor in that case.
+            // Another par-control may have started it after the liveness check.
             Err(RpcError::Status(status)) if status.code() == tonic::Code::FailedPrecondition => {
                 Ok(())
             }
@@ -95,8 +91,7 @@ impl ProcmgrLifecycle {
         }
     }
 
-    /// Stop the executor. Do not call this while par-control itself is stopping:
-    /// dd-procmgrd may hold the process lock while waiting for par-control to exit.
+    /// Do not call during par-control shutdown: dd-procmgrd may be waiting for it to exit.
     pub async fn stop(&self) -> Result<()> {
         let result = self
             .rpc("Stop", |mut client, request| async move {

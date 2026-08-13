@@ -3,8 +3,6 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-present Datadog, Inc.
 
-//! The datadog.yaml settings the lifecycle scaffold needs.
-
 use anyhow::{Context, Result, bail};
 use std::path::Path;
 
@@ -13,7 +11,6 @@ type EnvLookup<'a> = &'a dyn Fn(&str) -> Option<String>;
 
 #[derive(Debug)]
 pub struct Config {
-    /// True when both `private_action_runner.enabled` and `.split_enabled` are set.
     pub split_mode: bool,
     pub log_level: log::LevelFilter,
 }
@@ -77,7 +74,7 @@ impl Config {
     }
 }
 
-/// Load the Fleet policy; a missing file is an empty policy, as in `MergeFleetPolicy`.
+// Match MergeFleetPolicy by treating a missing file as an empty policy.
 fn read_fleet_policy(dir: &str) -> Result<Option<RawConfig>> {
     if dir.is_empty() {
         return Ok(None);

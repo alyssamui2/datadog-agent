@@ -19,7 +19,7 @@ struct Cli {
 
 #[tokio::main]
 async fn main() -> ExitCode {
-    // Avoid logging errors twice through both anyhow and dd-procmgrd's stderr capture.
+    // Return ExitCode so main does not print the error a second time.
     let code = match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
@@ -54,8 +54,6 @@ async fn run() -> Result<()> {
         return Ok(());
     }
 
-    // Later orchestration starts the executor only after leasing a task. Keep it
-    // stopped while idle rather than prewarming it during control-plane startup.
     log::info!("par-control started");
     shutdown_signal().await;
     log::info!("par-control is exiting");
@@ -78,7 +76,7 @@ async fn shutdown_signal() {
     }
 }
 
-/// Listen for the CTRL_BREAK event dd-procmgrd uses for graceful Windows stops.
+/// Handle CTRL_BREAK, which dd-procmgrd uses for graceful Windows stops.
 #[cfg(windows)]
 async fn shutdown_signal() {
     match tokio::signal::windows::ctrl_break() {

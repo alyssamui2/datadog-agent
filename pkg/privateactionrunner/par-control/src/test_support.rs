@@ -3,16 +3,13 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-present Datadog, Inc.
 
-//! In-process `dd-procmgrd` stand-in for testing the real gRPC client.
-
 use crate::proto::procmgr;
 use crate::proto::procmgr::process_manager_server::{ProcessManager, ProcessManagerServer};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tonic::{Request, Response, Status};
 
-/// Process-manager behavior for lifecycle tests. `None` represents a missing
-/// process definition.
+/// A `None` state represents a missing process definition.
 #[derive(Default)]
 pub struct FakeProcmgr {
     state: Option<i32>,
@@ -135,7 +132,6 @@ impl ProcessManager for FakeService {
     }
 }
 
-/// Serve `fake` on a temporary socket owned by the returned directory.
 #[cfg(unix)]
 pub async fn serve_procmgr(fake: Arc<FakeProcmgr>) -> (PathBuf, tempfile::TempDir) {
     use tokio_stream::wrappers::UnixListenerStream;
