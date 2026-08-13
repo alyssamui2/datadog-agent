@@ -3,20 +3,12 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-present Datadog, Inc.
 
-//! Merge filtered legacy Windows SCM service `Environment` overrides at spawn time.
-//!
-//! When procmgr suppresses a legacy SCM service, custom per-service `Environment`
-//! registry values are no longer injected by SCM. For known legacy twins (see
-//! `cmd/agent/subcommands/run/dependent_services_windows.go`), read
-//! `HKLM\SYSTEM\CurrentControlSet\Services\<service>\Environment` on each spawn
-//! and merge into the child env block before `processes.d` overrides.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 use super::merge_env_overrides;
 
-/// Core Agent SCM service whose `Environment` registry values drive agent config on Windows.
 const CORE_AGENT_SERVICE_NAME: &str = "datadogagent";
 
 static CORE_AGENT_SCM_ENV: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
@@ -25,10 +17,6 @@ static CORE_AGENT_SCM_ENV: Mutex<Option<HashMap<String, String>>> = Mutex::new(N
 static TEST_CORE_AGENT_SCM_ENV: std::sync::Mutex<Option<HashMap<String, String>>> =
     std::sync::Mutex::new(None);
 
-/// Returns a `DD_*` value from the core Agent service SCM `Environment` registry key.
-///
-/// Used by config gates when dd-procmgr runs under a separate service account/env block
-/// and does not inherit datadogagent service-local overrides.
 pub(crate) fn core_agent_scm_env_var(name: &str) -> Option<String> {
     #[cfg(test)]
     if let Ok(guard) = TEST_CORE_AGENT_SCM_ENV.lock()
@@ -49,7 +37,6 @@ fn core_agent_scm_env_map() -> std::sync::MutexGuard<'static, Option<HashMap<Str
     guard
 }
 
-/// Reread the core Agent SCM `Environment` registry key (e.g. on config reload).
 pub(crate) fn refresh_core_agent_scm_environment() {
     let mut guard = CORE_AGENT_SCM_ENV.lock().expect("core agent scm env lock");
     *guard = Some(load_core_agent_scm_environment());
@@ -82,7 +69,6 @@ pub(crate) fn set_test_core_agent_scm_env(env: Option<HashMap<String, String>>) 
     *guard = env;
 }
 
-/// Procmgr process name → legacy SCM service name (suppressed when procmgr owns the workload).
 fn legacy_scm_service_name(process_name: &str) -> Option<&'static str> {
     match process_name {
         "datadog-agent-process" => Some("datadog-process-agent"),
@@ -92,13 +78,11 @@ fn legacy_scm_service_name(process_name: &str) -> Option<&'static str> {
     }
 }
 
-/// Keys intentionally migrated off SCM/`processes.d` env (registry or yaml resolution).
 const LEGACY_SCM_ENV_DENYLIST: &[&str] = &[
     "DD_FLEET_POLICIES_DIR",
     "DD_OTELCOLLECTOR_INSTALLATION_METHOD",
 ];
 
-/// Merge core Agent SCM `Environment` entries into `vars` (e.g. secret backend spawn).
 pub(crate) fn merge_core_agent_scm_env(vars: &mut HashMap<String, String>) {
     let overrides = core_agent_scm_env_overrides();
     if overrides.is_empty() {
@@ -107,7 +91,6 @@ pub(crate) fn merge_core_agent_scm_env(vars: &mut HashMap<String, String>) {
     merge_env_overrides(vars, &overrides);
 }
 
-/// Build the environment block for a token-spawned secret backend under the Agent account.
 pub(crate) fn build_secret_backend_env_vars(
     baseline: HashMap<String, String>,
 ) -> HashMap<String, String> {
@@ -133,7 +116,6 @@ fn core_agent_scm_env_overrides() -> Vec<(String, String)> {
         .collect()
 }
 
-/// Build the final child environment: token/process baseline → legacy SCM → processes.d.
 pub(crate) fn build_child_env_vars(
     process_name: &str,
     baseline: HashMap<String, String>,
@@ -145,7 +127,6 @@ pub(crate) fn build_child_env_vars(
     vars
 }
 
-/// Merge filtered legacy SCM `Environment` entries into `vars` (before processes.d overrides).
 pub(crate) fn merge_legacy_scm_env(process_name: &str, vars: &mut HashMap<String, String>) {
     let Some(service_name) = legacy_scm_service_name(process_name) else {
         return;
