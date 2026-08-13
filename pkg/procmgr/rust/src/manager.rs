@@ -1111,7 +1111,7 @@ mod tests {
         )]));
         let mgr = ProcessManager::new(config_loader.clone(), uuid_gen());
         let (exit_tx, _exit_rx) = mpsc::channel::<ExitEvent>(256);
-        let (restart_tx, _restart_rx) = mpsc::channel::<String>(256);
+        let (restart_tx, _restart_rx) = mpsc::channel::<PendingRestart>(256);
 
         mgr.handle_start("svc-a", &exit_tx).await?;
         mgr.handle_stop("svc-a").await?;
@@ -1122,7 +1122,11 @@ mod tests {
         write_agent_yaml(dir.path(), false);
         mgr.handle_reload_config(&exit_tx, &restart_tx).await?;
 
-        mgr.complete_restart("svc-a", &exit_tx, &restart_tx).await;
+        let pending = {
+            let procs = mgr.processes().await;
+            current_pending_restart(&procs[0])
+        };
+        mgr.complete_restart(pending, &exit_tx, &restart_tx).await;
         assert!(
             !mgr.processes().await[0].is_running(),
             "queued restart should not start process when config gates closed during delay"
