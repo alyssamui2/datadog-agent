@@ -3,20 +3,6 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-present Datadog, Inc.
 
-//! Optional `condition_config_any` gates for processes.d definitions.
-//!
-//! Mirrors the Windows legacy SCM startup checks in
-//! `cmd/agent/subcommands/run/dependent_services_windows.go`: start only when any
-//! configured key evaluates to true. Resolution order matches agent config
-//! (`pkg/config/model/types.go`): agent-runtime transforms, then fleet policy,
-//! environment variables, explicit base YAML, then agent default.
-//!
-//! When deprecated `process_config.enabled` is set, collection keys follow
-//! `loadProcessTransforms` in `pkg/config/setup/process.go` instead of defaults.
-//!
-//! Derived `system_probe_config.enabled` (module knobs) is implemented in
-//! [`system_probe`] and must stay in sync with `pkg/system-probe/config/config.go`.
-//! Env bindings are centralized in [`env_bindings`].
 
 mod env_bindings;
 mod system_probe;
