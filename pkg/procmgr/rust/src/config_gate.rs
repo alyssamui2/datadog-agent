@@ -3,6 +3,7 @@
 // This product includes software developed at Datadog (https://www.datadoghq.com/).
 // Copyright 2026-present Datadog, Inc.
 
+<<<<<<< HEAD
 //! Optional `condition_config_any` gates for processes.d definitions.
 //!
 //! Mirrors the Windows legacy SCM startup checks in
@@ -20,6 +21,8 @@
 //! Derived `system_probe_config.enabled` (module knobs) is implemented in
 //! [`system_probe`] and must stay in sync with `pkg/system-probe/config/config.go`.
 //! Env bindings are centralized in [`env_bindings`].
+=======
+>>>>>>> cb072846e77 (chore(procmgr): trim redundant comments in spawn-profile PR)
 
 mod env_bindings;
 mod secrets;
