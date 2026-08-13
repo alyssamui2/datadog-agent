@@ -58,14 +58,14 @@ pub use imp::fleet_policies_dir;
 #[cfg(windows)]
 pub use imp::program_data_root;
 
-pub fn default_config_path() -> &'static str {
+pub fn default_config_path() -> std::path::PathBuf {
     #[cfg(windows)]
     {
-        r"C:\ProgramData\Datadog\datadog.yaml"
+        program_data_root().join("datadog.yaml")
     }
     #[cfg(not(windows))]
     {
-        "/etc/datadog-agent/datadog.yaml"
+        std::path::PathBuf::from("/etc/datadog-agent/datadog.yaml")
     }
 }
 

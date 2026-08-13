@@ -11,38 +11,26 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tonic::{Request, Response, Status};
 
-/// Scripted process-manager behavior. Each `Describe` consumes a state, with the
-/// final state repeated. `None` represents a missing process definition.
+/// Process-manager behavior for lifecycle tests. `None` represents a missing
+/// process definition.
 #[derive(Default)]
 pub struct FakeProcmgr {
-    states: Mutex<Vec<Option<i32>>>,
+    state: Option<i32>,
     start_result: Mutex<Option<Status>>,
-    stop_result: Mutex<Option<Status>>,
     starts: Mutex<Vec<String>>,
-    stops: Mutex<Vec<String>>,
     hang: bool,
 }
 
 impl FakeProcmgr {
     pub fn in_state(state: procmgr::ProcessState) -> Arc<Self> {
         Arc::new(Self {
-            states: Mutex::new(vec![Some(state as i32)]),
-            ..Default::default()
-        })
-    }
-
-    pub fn in_states(states: &[procmgr::ProcessState]) -> Arc<Self> {
-        Arc::new(Self {
-            states: Mutex::new(states.iter().map(|s| Some(*s as i32)).collect()),
+            state: Some(state as i32),
             ..Default::default()
         })
     }
 
     pub fn vanished() -> Arc<Self> {
-        Arc::new(Self {
-            states: Mutex::new(vec![None]),
-            ..Default::default()
-        })
+        Arc::new(Self::default())
     }
 
     pub fn unresponsive() -> Arc<Self> {
@@ -54,7 +42,7 @@ impl FakeProcmgr {
 
     pub fn failing_start(state: procmgr::ProcessState, status: Status) -> Arc<Self> {
         Arc::new(Self {
-            states: Mutex::new(vec![Some(state as i32)]),
+            state: Some(state as i32),
             start_result: Mutex::new(Some(status)),
             ..Default::default()
         })
@@ -62,19 +50,6 @@ impl FakeProcmgr {
 
     pub fn started(&self) -> Vec<String> {
         self.starts.lock().unwrap().clone()
-    }
-
-    pub fn stopped(&self) -> Vec<String> {
-        self.stops.lock().unwrap().clone()
-    }
-
-    fn next_state(&self) -> Option<i32> {
-        let mut states = self.states.lock().unwrap();
-        if states.len() > 1 {
-            states.remove(0)
-        } else {
-            states.first().copied().flatten()
-        }
     }
 }
 
@@ -92,7 +67,7 @@ impl ProcessManager for FakeService {
             std::future::pending::<()>().await;
         }
         Ok(Response::new(procmgr::DescribeResponse {
-            detail: self.0.next_state().map(|state| procmgr::ProcessDetail {
+            detail: self.0.state.map(|state| procmgr::ProcessDetail {
                 state,
                 ..Default::default()
             }),
@@ -119,17 +94,9 @@ impl ProcessManager for FakeService {
 
     async fn stop(
         &self,
-        request: Request<procmgr::StopRequest>,
+        _: Request<procmgr::StopRequest>,
     ) -> Result<Response<procmgr::StopResponse>, Status> {
-        self.0
-            .stops
-            .lock()
-            .unwrap()
-            .push(request.into_inner().name_or_uuid);
-        match self.0.stop_result.lock().unwrap().clone() {
-            Some(status) => Err(status),
-            None => Ok(Response::new(procmgr::StopResponse::default())),
-        }
+        Ok(Response::new(procmgr::StopResponse::default()))
     }
 
     async fn list(

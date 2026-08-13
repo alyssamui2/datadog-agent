@@ -1,12 +1,14 @@
 # par-control
 
 `par-control` is the control-plane process for the split Private Action Runner.
-It runs under `dd-procmgrd` and supervises the on-demand executor.
+It runs under `dd-procmgrd` and owns the lifecycle of the on-demand executor.
 
 - `par-control` runs only when both `private_action_runner.enabled` and
   `private_action_runner.split_enabled` are true. Otherwise it exits cleanly.
-- In split mode, `par-control` asks `dd-procmgrd` to start the existing
-  `privateactionrunner run-executor` process and polls its state.
+- The lifecycle client can start, inspect, and stop the existing
+  `privateactionrunner run-executor` process through `dd-procmgrd`. Later
+  orchestration starts it only after leasing a task, so it remains stopped while
+  idle.
 - Graceful shutdown uses `SIGTERM` on Linux and `CTRL_BREAK` on Windows,
   matching the events sent by `dd-procmgrd`.
 
@@ -27,8 +29,8 @@ job object on Windows). Consequences worth knowing:
   platform default, matching the daemon's own `ipc_path()`.
 
 A clean executor exit is not a failure: the executor is on-demand and exits once
-idle. Only a genuine failure makes `par-control` exit non-zero and let
-`dd-procmgrd` restart it.
+idle. Lifecycle state distinguishes that exit from a failed process so later
+orchestration can decide whether to publish a task failure.
 
 ## Build and test
 

@@ -7,14 +7,13 @@ use anyhow::Result;
 use clap::Parser;
 use par_control::config::Config;
 use par_control::platform;
-use par_control::procmgr::ProcmgrLifecycle;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 #[derive(Parser)]
 #[command(name = "par-control", about = "Private Action Runner control plane")]
 struct Cli {
-    #[arg(short = 'c', long, default_value = platform::default_config_path())]
+    #[arg(short = 'c', long, default_value_os_t = platform::default_config_path())]
     config: PathBuf,
 }
 
@@ -55,20 +54,12 @@ async fn run() -> Result<()> {
         return Ok(());
     }
 
-    let lifecycle = ProcmgrLifecycle::from_env();
-    lifecycle.ensure_started().await?;
-
-    tokio::select! {
-        _ = shutdown_signal() => {
-            // Do not call dd-procmgrd here: its command loop may be waiting for
-            // par-control to exit while holding the process lock.
-            log::info!("par-control is exiting");
-            Ok(())
-        }
-        state = lifecycle.wait_for_failure() => {
-            Err(anyhow::anyhow!("executor failed with state {:?}", state?))
-        }
-    }
+    // Later orchestration starts the executor only after leasing a task. Keep it
+    // stopped while idle rather than prewarming it during control-plane startup.
+    log::info!("par-control started");
+    shutdown_signal().await;
+    log::info!("par-control is exiting");
+    Ok(())
 }
 
 #[cfg(unix)]

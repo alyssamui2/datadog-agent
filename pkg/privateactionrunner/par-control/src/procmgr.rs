@@ -9,38 +9,26 @@ use crate::proto::procmgr;
 use crate::proto::procmgr::process_manager_client::ProcessManagerClient;
 use crate::transport;
 use anyhow::{Context, Result, bail};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 use tonic::transport::Channel;
-
-const EXECUTOR_PROCESS_NAME: &str = "datadog-agent-action-executor";
-const STATE_POLL_INTERVAL: Duration = Duration::from_secs(1);
 
 /// Bound RPCs because dd-procmgrd serializes commands through one loop.
 const PROCMGR_RPC_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub fn default_socket_path() -> PathBuf {
-    dd_procmgr_client::ipc_path()
-}
-
+#[derive(Clone)]
 pub struct ProcmgrLifecycle {
     client: ProcessManagerClient<Channel>,
     process_name: String,
     rpc_timeout: Duration,
-    poll_interval: Duration,
 }
 
 impl ProcmgrLifecycle {
-    pub fn from_env() -> Self {
-        Self::with_socket(&default_socket_path(), EXECUTOR_PROCESS_NAME.to_string())
-    }
-
-    pub fn with_socket(socket: &Path, process_name: String) -> Self {
+    pub fn new(socket: &Path, process_name: String) -> Self {
         Self {
             client: ProcessManagerClient::new(transport::connect_lazy(socket)),
             process_name,
             rpc_timeout: PROCMGR_RPC_TIMEOUT,
-            poll_interval: STATE_POLL_INTERVAL,
         }
     }
 
@@ -50,13 +38,11 @@ impl ProcmgrLifecycle {
         self
     }
 
-    #[cfg(all(test, unix))]
-    fn with_poll_interval(mut self, interval: Duration) -> Self {
-        self.poll_interval = interval;
-        self
-    }
-
+    /// Start the executor unless dd-procmgrd already considers it alive.
     pub async fn ensure_started(&self) -> Result<()> {
+        if self.is_running().await? {
+            return Ok(());
+        }
         log::info!(
             "starting executor {:?} through dd-procmgrd",
             self.process_name
@@ -72,14 +58,40 @@ impl ProcmgrLifecycle {
             .await;
         match result {
             Ok(_) => Ok(()),
-            // par-control can restart while its sibling executor remains alive.
+            // The liveness check can race another start, including one from a
+            // previous par-control process. Adopt the executor in that case.
             Err(RpcError::Status(status)) if status.code() == tonic::Code::FailedPrecondition => {
-                log::info!("executor {:?} is already running", self.process_name);
                 Ok(())
             }
             Err(error) => Err(error).with_context(|| {
                 format!("process-manager Start failed for {:?}", self.process_name)
             }),
+        }
+    }
+
+    /// Whether the executor is starting, running, or stopping.
+    pub async fn is_running(&self) -> Result<bool> {
+        Ok(matches!(
+            self.describe_state().await?,
+            Some(
+                procmgr::ProcessState::Starting
+                    | procmgr::ProcessState::Running
+                    | procmgr::ProcessState::Stopping
+            )
+        ))
+    }
+
+    /// Whether the executor exited or failed. A missing definition is also gone.
+    pub async fn has_exited(&self) -> Result<bool> {
+        match self.describe_state().await? {
+            None | Some(procmgr::ProcessState::Exited) | Some(procmgr::ProcessState::Failed) => {
+                Ok(true)
+            }
+            Some(procmgr::ProcessState::Unknown) => bail!(
+                "process-manager reports an unknown state for {:?}",
+                self.process_name
+            ),
+            Some(_) => Ok(false),
         }
     }
 
@@ -106,35 +118,7 @@ impl ProcmgrLifecycle {
         }
     }
 
-    /// Watch until the executor fails. Clean idle exits and explicit stops are expected.
-    pub async fn wait_for_failure(&self) -> Result<procmgr::ProcessState> {
-        let mut last_reported = None;
-        loop {
-            let state = self.describe_state().await?.with_context(|| {
-                format!(
-                    "process-manager lost the definition for {:?}",
-                    self.process_name
-                )
-            })?;
-            if last_reported != Some(state) {
-                log::debug!("executor {:?} is {state:?}", self.process_name);
-                last_reported = Some(state);
-            }
-            match state {
-                procmgr::ProcessState::Failed => return Ok(state),
-                procmgr::ProcessState::Unknown => {
-                    bail!(
-                        "process-manager reports an unknown state for {:?}",
-                        self.process_name
-                    )
-                }
-                _ => {}
-            }
-            tokio::time::sleep(self.poll_interval).await;
-        }
-    }
-
-    pub async fn describe_state(&self) -> Result<Option<procmgr::ProcessState>> {
+    async fn describe_state(&self) -> Result<Option<procmgr::ProcessState>> {
         let response = self
             .rpc("Describe", |mut client, request| async move {
                 client
@@ -200,55 +184,62 @@ impl std::fmt::Display for RpcError {
 
 impl std::error::Error for RpcError {}
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    #[cfg(unix)]
     use crate::test_support::{FakeProcmgr, serve_procmgr};
-    #[cfg(unix)]
+    use std::sync::Arc;
     use tonic::Status;
 
-    #[cfg(unix)]
     const TEST_PROCESS_NAME: &str = "datadog-agent-action-executor";
 
-    #[cfg(unix)]
-    async fn lifecycle_for(
-        fake: std::sync::Arc<FakeProcmgr>,
-    ) -> (ProcmgrLifecycle, tempfile::TempDir) {
+    async fn lifecycle_for(fake: Arc<FakeProcmgr>) -> (ProcmgrLifecycle, tempfile::TempDir) {
         let (socket, dir) = serve_procmgr(fake).await;
         (
-            ProcmgrLifecycle::with_socket(&socket, TEST_PROCESS_NAME.to_string()),
+            ProcmgrLifecycle::new(&socket, TEST_PROCESS_NAME.to_string()),
             dir,
         )
     }
 
-    #[cfg(unix)]
     #[tokio::test]
     async fn ensure_started_starts_the_executor_by_name() {
         let fake = FakeProcmgr::in_state(procmgr::ProcessState::Created);
-        let (lifecycle, _dir) = lifecycle_for(std::sync::Arc::clone(&fake)).await;
+        let (lifecycle, _dir) = lifecycle_for(Arc::clone(&fake)).await;
 
         lifecycle.ensure_started().await.unwrap();
 
         assert_eq!(fake.started(), vec![TEST_PROCESS_NAME.to_string()]);
     }
 
-    #[cfg(unix)]
     #[tokio::test]
-    async fn ensure_started_tolerates_an_already_running_executor() {
-        let fake = FakeProcmgr::failing_start(
-            procmgr::ProcessState::Created,
-            Status::failed_precondition("process is already running"),
-        );
-        let (lifecycle, _dir) = lifecycle_for(fake).await;
+    async fn ensure_started_adopts_an_alive_executor() {
+        for state in [
+            procmgr::ProcessState::Starting,
+            procmgr::ProcessState::Running,
+            procmgr::ProcessState::Stopping,
+        ] {
+            let fake = FakeProcmgr::in_state(state);
+            let (lifecycle, _dir) = lifecycle_for(Arc::clone(&fake)).await;
 
-        lifecycle
-            .ensure_started()
-            .await
-            .expect("an already-running executor is not an error");
+            lifecycle.ensure_started().await.unwrap();
+
+            assert!(fake.started().is_empty(), "state {state:?}");
+        }
     }
 
-    #[cfg(unix)]
+    #[tokio::test]
+    async fn ensure_started_tolerates_a_start_race() {
+        let fake = FakeProcmgr::failing_start(
+            procmgr::ProcessState::Exited,
+            Status::failed_precondition("process is already running"),
+        );
+        let (lifecycle, _dir) = lifecycle_for(Arc::clone(&fake)).await;
+
+        lifecycle.ensure_started().await.unwrap();
+
+        assert_eq!(fake.started(), vec![TEST_PROCESS_NAME.to_string()]);
+    }
+
     #[tokio::test]
     async fn ensure_started_propagates_other_failures() {
         let fake = FakeProcmgr::failing_start(
@@ -262,54 +253,26 @@ mod tests {
         assert!(rendered.contains("not found"), "{rendered}");
     }
 
-    #[cfg(unix)]
     #[tokio::test]
-    async fn wait_for_failure_ignores_clean_exits_and_stops() {
-        use procmgr::ProcessState::{Exited, Failed, Running, Stopped};
-        let fake = FakeProcmgr::in_states(&[Running, Exited, Stopped, Running, Failed]);
-        let (lifecycle, _dir) = lifecycle_for(fake).await;
-        let lifecycle = lifecycle.with_poll_interval(Duration::from_millis(1));
-
-        let state = tokio::time::timeout(Duration::from_secs(30), lifecycle.wait_for_failure())
-            .await
-            .expect("wait_for_failure should observe the Failed state")
-            .unwrap();
-
-        assert_eq!(state, Failed);
+    async fn has_exited_handles_terminal_and_missing_processes() {
+        for (fake, expected) in [
+            (FakeProcmgr::in_state(procmgr::ProcessState::Running), false),
+            (FakeProcmgr::in_state(procmgr::ProcessState::Stopped), false),
+            (FakeProcmgr::in_state(procmgr::ProcessState::Exited), true),
+            (FakeProcmgr::in_state(procmgr::ProcessState::Failed), true),
+            (FakeProcmgr::vanished(), true),
+        ] {
+            let (lifecycle, _dir) = lifecycle_for(fake).await;
+            assert_eq!(lifecycle.has_exited().await.unwrap(), expected);
+        }
     }
 
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn wait_for_failure_errors_when_the_definition_disappears() {
-        let (lifecycle, _dir) = lifecycle_for(FakeProcmgr::vanished()).await;
-
-        let rendered = format!("{:#}", lifecycle.wait_for_failure().await.unwrap_err());
-        assert!(rendered.contains("lost the definition"), "{rendered}");
-    }
-
-    #[cfg(unix)]
     #[tokio::test]
     async fn rpcs_time_out_against_an_unresponsive_daemon() {
         let (lifecycle, _dir) = lifecycle_for(FakeProcmgr::unresponsive()).await;
         let lifecycle = lifecycle.with_rpc_timeout(Duration::from_millis(50));
 
-        let rendered = format!("{:#}", lifecycle.describe_state().await.unwrap_err());
+        let rendered = format!("{:#}", lifecycle.is_running().await.unwrap_err());
         assert!(rendered.contains("did not respond within"), "{rendered}");
-    }
-
-    #[test]
-    fn socket_path_prefers_the_daemon_environment_override() {
-        let previous = std::env::var_os("DD_PM_SOCKET_PATH");
-        unsafe { std::env::set_var("DD_PM_SOCKET_PATH", "/tmp/custom-procmgrd.sock") };
-        assert_eq!(
-            default_socket_path(),
-            PathBuf::from("/tmp/custom-procmgrd.sock")
-        );
-
-        unsafe { std::env::remove_var("DD_PM_SOCKET_PATH") };
-
-        if let Some(value) = previous {
-            unsafe { std::env::set_var("DD_PM_SOCKET_PATH", value) };
-        }
     }
 }
