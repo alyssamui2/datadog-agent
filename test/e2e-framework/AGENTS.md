@@ -134,6 +134,25 @@ and the standalone driver — keep them in sync.
 Reference consumer: `cmd/ai-sandbox/main.go` (provisions a host, runs an AI agent on it,
 retrieves a directory), wrapped by the `dda inv ai-sandbox.run` invoke task.
 
+## Agent installers outside Pulumi
+
+`testing/installers` exposes agent installation independently of a Pulumi program.
+Packages are organized first by environment type, then by installation method:
+
+- `testing/installers/kubernetes/helm` installs the Helm chart in an
+  `environments.Kubernetes` through `helm.Install(ctx, env, params)`.
+- `testing/installers/host/installscript` runs the official install script in an
+  `environments.Host` through `installscript.Install(ctx, env, params)`. It configures
+  the environment's FakeIntake automatically and accepts additional Agent YAML and
+  integration configs through `installscript.Params`.
+- `testing/installers/internal/credentials` contains credential resolution shared
+  by concrete installers; callers should not import it directly.
+
+Installers take initialized environments rather than state files or other
+provisioner-specific representations and update `env.Agent`. The same installer
+therefore works with Pulumi, `StaticStackProvisioner`, or another provisioner.
+State serialization and persistence belong to the caller that owns that state.
+
 ## Beyond out of the box environments
 
 The stock environments are highly customizable via provisioner options (OS,
