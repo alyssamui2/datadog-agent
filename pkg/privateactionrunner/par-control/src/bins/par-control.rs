@@ -25,7 +25,7 @@ use std::sync::Arc;
 #[derive(Parser)]
 #[command(name = "par-control", about = "Private Action Runner control plane")]
 struct Cli {
-    #[arg(short = 'c', long, default_value = platform::default_config_path())]
+    #[arg(short = 'c', long, default_value_os_t = platform::default_config_path())]
     config: PathBuf,
 
     /// Existing Go Private Action Runner binary used to resolve the Agent's
