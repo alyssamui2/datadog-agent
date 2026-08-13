@@ -1,40 +1,15 @@
 # par-control
 
-`par-control` is the control-plane process for the split Private Action Runner.
+`par-control` is the control-plane process for the Private Action Runner in split mode.
 It runs under `dd-procmgrd` and owns the lifecycle of the on-demand executor.
 
-- `par-control` runs only when both `private_action_runner.enabled` and
-  `private_action_runner.split_enabled` are true. Otherwise it exits cleanly.
-- The lifecycle client can start, inspect, and stop the existing
-  `privateactionrunner run-executor` process through `dd-procmgrd`. Later
-  orchestration starts it only after leasing a task, so it remains stopped while
-  idle.
-- Graceful shutdown uses `SIGTERM` on Linux and `CTRL_BREAK` on Windows,
-  matching the events sent by `dd-procmgrd`.
+`par-control` runs only when both `private_action_runner.enabled` and `private_action_runner.split_enabled` are true. These are disabled by default for now.
 
-## Relationship to dd-procmgrd
-
-`par-control` and the executor are **siblings** under `dd-procmgrd`, not parent
-and child. `par-control` asks the daemon to start and stop the executor over
-gRPC; the daemon owns both process trees (its own process group on Unix, its own
-job object on Windows). Consequences worth knowing:
-
-- `par-control` can be restarted underneath a running executor, so `Start`
-  returning `FAILED_PRECONDITION` ("already running") is a success case.
-- `par-control` must **never** call back into `dd-procmgrd` from its shutdown
-  path. The daemon serializes all RPCs through a single loop, which by then is
-  either gone or blocked waiting for `par-control` to exit; an RPC would
-  deadlock until `stop_timeout` expires and the job object kills the process.
-- Local IPC uses the shared `dd-procmgr-client` connector, keeping Unix-socket
-  and Windows named-pipe behavior aligned with the daemon and CLI.
-
-A clean executor exit is normal while idle. This layer exposes one-shot liveness
-queries rather than continuously polling or prewarming the executor; later
-orchestration invokes them only while dispatching a leased task.
+See this [RFC](https://docs.google.com/document/d/1VS1aI_rKRSfx9qx-bZaHJKRq8_oZdtXL9dLda93_Gmo) for details.
 
 ## Build and test
 
-The crate is Linux/Windows-only. On a macOS workstation, run the Linux dev VM:
+The crate is Linux/Windows-only. On macOS, use the Linux dev VM to run commands and tests:
 
 ```bash
 dda env dev run -- cargo test -p par-control
